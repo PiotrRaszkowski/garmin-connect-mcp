@@ -206,6 +206,34 @@ uv run garmin-connect-mcp auth
 
 Replace `/ABSOLUTE/PATH/TO/.garminconnect-docker` with the absolute path to your token directory. On Windows, use something like `C:\\Users\\YOUR_USERNAME\\.garminconnect-docker`.
 
+## Remote Access over HTTP
+
+By default the server speaks MCP over stdio, which requires the client to launch the process. Pass `--transport http` to serve over Streamable HTTP instead, so a remote client can connect over the network:
+
+```bash
+garmin-connect-mcp --transport http --host 0.0.0.0 --port 8000
+```
+
+The endpoint is then available at `http://<host>:8000/mcp`. Options:
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--transport` | `stdio` | `stdio` or `http` |
+| `--host` | `127.0.0.1` | Bind address for `--transport http` |
+| `--port` | `8000` | Bind port for `--transport http` |
+| `--path` | `/mcp` | URL path for `--transport http` |
+
+The same flags work through Docker, since they are passed to the entrypoint:
+
+```bash
+docker run --rm -p 8000:8000 \
+  -v /ABSOLUTE/PATH/TO/.garminconnect-docker:/root/.garminconnect \
+  ghcr.io/eddmann/garmin-connect-mcp:latest \
+  --transport http --host 0.0.0.0 --port 8000
+```
+
+The HTTP transport performs no authentication of its own. Bind it to loopback, or put it behind a reverse proxy that terminates TLS and restricts who may reach it.
+
 ## Usage
 
 Ask Claude to interact with your Garmin data using natural language. The server provides tools, resources, and prompt templates to help you get started.

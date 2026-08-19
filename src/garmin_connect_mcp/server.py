@@ -433,10 +433,18 @@ async def health_summary(period: str = "7d") -> str:
     ).strip()
 
 
-def main():
-    """Main entry point for the Garmin Connect MCP server."""
-    # Run the server with stdio transport (default)
-    mcp.run()
+def main(
+    transport: str = "stdio",
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    path: str = "/mcp",
+):
+    """Run the Garmin Connect MCP server on the requested transport."""
+    if transport == "stdio":
+        mcp.run()
+        return
+
+    mcp.run(transport=transport, host=host, port=port, path=path)
 
 
 if __name__ == "__main__":
