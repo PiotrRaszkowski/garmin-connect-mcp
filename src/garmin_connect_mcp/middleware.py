@@ -9,7 +9,7 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware, MiddlewareContext
 
-from .auth import load_config, validate_credentials
+from .auth import has_stored_tokens, load_config, validate_credentials
 from .client import GarminClientWrapper, init_garmin_client
 
 
@@ -29,10 +29,14 @@ class ConfigMiddleware(Middleware):
         # Load and validate configuration
         config = load_config()
 
-        if not validate_credentials(config):
+        # Tokens from a previous sign-in are sufficient on their own; credentials
+        # are only needed to obtain them. Requiring both would block deployments
+        # that deliberately keep the password off the machine running the server.
+        if not has_stored_tokens() and not validate_credentials(config):
             raise ToolError(
-                "Garmin credentials not configured. "
-                "Please run 'garmin-connect-mcp auth' to set up authentication."
+                "Garmin authentication not configured. "
+                "Please run 'garmin-connect-mcp auth' to set up authentication, "
+                "or point GARMINTOKENS at tokens from a previous sign-in."
             )
 
         # Initialize Garmin client

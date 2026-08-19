@@ -12,7 +12,7 @@ from garminconnect import (
     GarminConnectTooManyRequestsError,
 )
 
-from .auth import GarminConfig, get_token_base64_path, get_token_store
+from .auth import GarminConfig, get_token_base64_path, get_token_store, validate_credentials
 
 
 class GarminAPIError(Exception):
@@ -96,6 +96,14 @@ def init_garmin_client(
         ) as e:
             # Token login failed, try credential login
             print(f"Token login failed: {e}. Attempting credential-based login...", file=sys.stderr)
+
+            if not validate_credentials(config):
+                print(
+                    "No usable tokens and no credentials configured; "
+                    "not attempting a credential login.",
+                    file=sys.stderr,
+                )
+                return None
 
             # Create Garmin client with credentials. MFA prompts are only enabled when
             # an interactive caller explicitly supplies a callback.

@@ -50,6 +50,12 @@ def get_token_store() -> str:
     return str(token_dir)
 
 
+def has_stored_tokens() -> bool:
+    """Check whether a previous sign-in left reusable tokens on disk."""
+    token_dir = Path(get_token_store())
+    return token_dir.is_dir() and any(token_dir.iterdir())
+
+
 def get_token_base64_path() -> str:
     """Get the base64 token file path."""
     config = load_config()
