@@ -1,5 +1,6 @@
 """Garmin Connect MCP Server - Main entry point."""
 
+import os
 from textwrap import dedent
 
 from dotenv import load_dotenv
@@ -8,8 +9,44 @@ from fastmcp import FastMCP
 # Load environment variables
 load_dotenv()
 
+
 # Initialize FastMCP server
-mcp = FastMCP("Garmin Connect")
+def _build_auth():
+    """Build an auth provider from the environment, or None to serve unauthenticated.
+
+    The server exposes personal health data and can modify a Garmin account, so a
+    network-reachable deployment usually needs authentication in front of it. Set
+    GARMIN_MCP_AUTH_PROVIDER to opt in; leaving it unset preserves the historical
+    unauthenticated behaviour for local stdio use.
+    """
+    provider = os.getenv("GARMIN_MCP_AUTH_PROVIDER")
+    if not provider:
+        return None
+
+    if provider != "keycloak":
+        raise ValueError(
+            f"Unsupported GARMIN_MCP_AUTH_PROVIDER: {provider!r} (supported: 'keycloak')"
+        )
+
+    realm_url = os.getenv("GARMIN_MCP_AUTH_REALM_URL")
+    base_url = os.getenv("GARMIN_MCP_AUTH_BASE_URL")
+    missing = [
+        name
+        for name, value in (
+            ("GARMIN_MCP_AUTH_REALM_URL", realm_url),
+            ("GARMIN_MCP_AUTH_BASE_URL", base_url),
+        )
+        if not value
+    ]
+    if missing:
+        raise ValueError(f"GARMIN_MCP_AUTH_PROVIDER=keycloak requires {' and '.join(missing)}")
+
+    from fastmcp.server.auth.providers.keycloak import KeycloakAuthProvider
+
+    return KeycloakAuthProvider(realm_url=realm_url, base_url=base_url)
+
+
+mcp = FastMCP("Garmin Connect", auth=_build_auth())
 
 # Register middleware
 from .middleware import ConfigMiddleware
