@@ -1,9 +1,11 @@
 """Activity-related tools for Garmin Connect MCP server."""
 
+import difflib
 from typing import Annotated, Any
 
 from fastmcp import Context
 
+from ..cache import cached_call
 from ..client import GarminAPIError, GarminClientWrapper
 from ..pagination import build_pagination_info, decode_cursor
 from ..response_builder import ResponseBuilder
@@ -853,6 +855,141 @@ async def get_activity_social(
             data={"activity_id": activity_id, "social": social},
             analysis={"insights": insights} if insights else None,
             metadata={"query_type": "activity_social", "activity_id": activity_id},
+        )
+
+    except GarminAPIError as e:
+        return ResponseBuilder.build_error_response(
+            e.message,
+            "api_error",
+            ["Check your Garmin Connect credentials", "Verify the activity ID is correct"],
+        )
+    except Exception as e:
+        return ResponseBuilder.build_error_response(str(e), "internal_error")
+
+
+@cached_call("activity_types")
+async def _fetch_activity_types(client: GarminClientWrapper) -> list[dict[str, Any]]:
+    """Fetch the activity type catalogue Garmin accepts when reclassifying."""
+    payload = client.safe_call("get_activity_types")
+
+    if isinstance(payload, list):
+        return [entry for entry in payload if isinstance(entry, dict)]
+
+    # Garmin has been known to wrap the catalogue in an envelope; accept either.
+    if isinstance(payload, dict):
+        for value in payload.values():
+            if isinstance(value, list):
+                return [entry for entry in value if isinstance(entry, dict)]
+
+    return []
+
+
+def _resolve_activity_type(
+    activity_types: list[dict[str, Any]], type_key: str
+) -> dict[str, Any] | None:
+    """Map an activity type key onto the id triplet the Garmin API demands."""
+    wanted = type_key.strip().lower()
+
+    for entry in activity_types:
+        if str(entry.get("typeKey", "")).lower() != wanted:
+            continue
+        if entry.get("typeId") is None or entry.get("parentTypeId") is None:
+            continue
+        return {
+            "type_id": entry["typeId"],
+            "type_key": entry["typeKey"],
+            "parent_type_id": entry["parentTypeId"],
+        }
+
+    return None
+
+
+def _activity_type_suggestions(activity_types: list[dict[str, Any]], type_key: str) -> list[str]:
+    """Suggest valid type keys closest to one Garmin did not recognise."""
+    known = sorted(
+        str(entry["typeKey"]) for entry in activity_types if entry.get("typeKey") is not None
+    )
+    if not known:
+        return ["Could not retrieve the activity type list from Garmin"]
+
+    close = difflib.get_close_matches(type_key.strip().lower(), known, n=5, cutoff=0.5)
+    if close:
+        return [f"Did you mean: {', '.join(close)}"]
+
+    return [f"Valid keys include: {', '.join(known[:10])}"]
+
+
+async def update_activity(
+    activity_id: Annotated[str, "Activity ID to update"],
+    name: Annotated[str | None, "New activity name"] = None,
+    activity_type: Annotated[
+        str | None, "New activity type key, e.g. 'running', 'trail_running', 'lap_swimming'"
+    ] = None,
+    description: Annotated[str | None, "New description/notes for the activity"] = None,
+    ctx: Context | None = None,
+) -> str:
+    """
+    Update an existing activity's name, type or description.
+
+    Supply at least one of name, activity_type or description. Fields left
+    unset are not touched. Activity data itself (GPS track, heart rate,
+    duration) cannot be edited.
+    """
+    assert ctx is not None
+    try:
+        client = await ctx.get_state("client")
+
+        if name is None and activity_type is None and description is None:
+            return ResponseBuilder.build_error_response(
+                "No fields to update",
+                "invalid_parameters",
+                [
+                    "Provide at least one of: name, activity_type, description",
+                    "Example: name='Morning trail run'",
+                ],
+            )
+
+        # Resolve the type before writing anything, so an unrecognised key
+        # cannot leave the activity half-updated.
+        resolved_type = None
+        if activity_type is not None:
+            activity_types = await _fetch_activity_types(client)
+            resolved_type = _resolve_activity_type(activity_types, activity_type)
+            if resolved_type is None:
+                return ResponseBuilder.build_error_response(
+                    f"Unknown activity type: {activity_type}",
+                    "invalid_parameters",
+                    _activity_type_suggestions(activity_types, activity_type),
+                )
+
+        updated: dict[str, Any] = {}
+
+        if name is not None:
+            client.safe_call("set_activity_name", activity_id, name)
+            updated["name"] = name
+
+        if resolved_type is not None:
+            client.safe_call(
+                "set_activity_type",
+                activity_id,
+                resolved_type["type_id"],
+                resolved_type["type_key"],
+                resolved_type["parent_type_id"],
+            )
+            updated["activity_type"] = resolved_type["type_key"]
+
+        if description is not None:
+            client.safe_call("set_activity_description", activity_id, description)
+            updated["description"] = description
+
+        return ResponseBuilder.build_response(
+            data={"activity_id": activity_id, "updated": updated},
+            analysis={
+                "insights": [
+                    f"Updated {', '.join(sorted(updated))} on activity {activity_id}",
+                ]
+            },
+            metadata={"action": "update", "fields": sorted(updated)},
         )
 
     except GarminAPIError as e:

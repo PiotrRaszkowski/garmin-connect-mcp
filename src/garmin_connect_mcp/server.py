@@ -21,6 +21,7 @@ from .tools.activities import (
     get_activity_details,
     get_activity_social,
     query_activities,
+    update_activity,
 )
 from .tools.analysis import (
     compare_activities,
@@ -68,6 +69,14 @@ mcp.tool(
         "openWorldHint": False,
     }
 )(get_activity_social)
+mcp.tool(
+    annotations={
+        "readOnlyHint": False,
+        "openWorldHint": False,
+        "destructiveHint": False,
+        "idempotentHint": True,
+    }
+)(update_activity)
 
 # Register analysis tools
 mcp.tool(
