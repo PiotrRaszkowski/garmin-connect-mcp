@@ -70,7 +70,7 @@ from .tools.challenges import (
 )
 from .tools.data_management import log_health_data
 from .tools.devices import query_devices
-from .tools.gear import manage_activity_gear, query_gear
+from .tools.gear import manage_activity_gear, manage_default_gear, query_gear
 from .tools.health_wellness import (
     query_activity_metrics,
     query_health_summary,
@@ -176,6 +176,14 @@ mcp.tool(
         "idempotentHint": True,
     }
 )(manage_activity_gear)
+mcp.tool(
+    annotations={
+        "readOnlyHint": False,
+        "openWorldHint": False,
+        "destructiveHint": False,
+        "idempotentHint": True,
+    }
+)(manage_default_gear)
 
 # Register user profile tools
 mcp.tool(

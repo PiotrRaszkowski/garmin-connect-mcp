@@ -6,7 +6,11 @@ import pytest
 
 from garmin_connect_mcp.cache import clear_cache
 from garmin_connect_mcp.client import GarminAPIError
-from garmin_connect_mcp.tools.gear import manage_activity_gear, query_gear
+from garmin_connect_mcp.tools.gear import (
+    manage_activity_gear,
+    manage_default_gear,
+    query_gear,
+)
 
 PROFILE_ID = 9906496
 GEAR = [
@@ -192,3 +196,51 @@ async def test_api_failure_is_reported_as_api_error():
     )
 
     assert result["error"]["type"] == "api_error"
+
+
+async def test_default_gear_is_set_by_name():
+    """Defaults are addressed by gear name and sport key, not UUIDs and ids."""
+    client = FakeGarminClient()
+
+    result = json.loads(
+        await manage_default_gear("set", "running", "Oczojebne", ctx=FakeContext(client))
+    )
+
+    assert ("set_gear_default", ("running", "aaa", True)) in client.calls
+    assert result["data"]["default"] is True
+
+
+async def test_default_gear_can_be_cleared():
+    """Unsetting passes defaultGear=False, which Garmin turns into a delete."""
+    client = FakeGarminClient()
+
+    result = json.loads(
+        await manage_default_gear("unset", "running", "Oczojebne", ctx=FakeContext(client))
+    )
+
+    assert ("set_gear_default", ("running", "aaa", False)) in client.calls
+    assert result["data"]["default"] is False
+
+
+async def test_default_gear_rejects_unknown_gear_without_writing():
+    """An unrecognised name is caught before Garmin is told anything."""
+    client = FakeGarminClient()
+
+    result = json.loads(
+        await manage_default_gear("set", "running", "oczojebnee", ctx=FakeContext(client))
+    )
+
+    assert result["error"]["type"] == "invalid_parameters"
+    assert not any(name == "set_gear_default" for name, _ in client.calls)
+
+
+async def test_default_gear_rejects_invalid_action():
+    """A typo in the action fails loudly rather than guessing."""
+    client = FakeGarminClient()
+
+    result = json.loads(
+        await manage_default_gear("make", "running", "Oczojebne", ctx=FakeContext(client))
+    )
+
+    assert result["error"]["type"] == "invalid_parameters"
+    assert client.calls == []

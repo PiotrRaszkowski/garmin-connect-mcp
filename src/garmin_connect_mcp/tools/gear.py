@@ -206,3 +206,70 @@ async def manage_activity_gear(
         )
     except Exception as e:
         return ResponseBuilder.build_error_response(str(e), "internal_error")
+
+
+async def manage_default_gear(
+    action: Annotated[str, "Action: 'set' or 'unset'"],
+    activity_type: Annotated[str, "Activity type key, e.g. 'running', 'trail_running', 'cycling'"],
+    gear: Annotated[str, "Gear name or UUID, e.g. 'Oczojebne'"],
+    ctx: Context | None = None,
+) -> str:
+    """
+    Set or clear the gear Garmin attaches to new activities of a given type.
+
+    Actions:
+    - set: Make this gear the default for the activity type
+    - unset: Stop using this gear as the default for the activity type
+
+    This changes future activities only; already recorded ones keep their gear
+    (use manage_activity_gear to change those).
+    """
+    assert ctx is not None
+    try:
+        client = await ctx.get_state("client")
+
+        if action not in {"set", "unset"}:
+            return ResponseBuilder.build_error_response(
+                f"Invalid action: {action}",
+                "invalid_parameters",
+                ["Valid actions: 'set', 'unset'"],
+            )
+
+        gear_items = await _fetch_gear(client)
+        resolved = _resolve_gear(gear_items, gear)
+        if resolved is None:
+            return ResponseBuilder.build_error_response(
+                f"Unknown gear: {gear}",
+                "invalid_parameters",
+                _gear_suggestions(gear_items, gear),
+            )
+
+        client.safe_call(
+            "set_gear_default",
+            activity_type,
+            resolved["uuid"],
+            action == "set",
+        )
+
+        verb = "is now the default" if action == "set" else "is no longer the default"
+        return ResponseBuilder.build_response(
+            data={
+                "activity_type": activity_type,
+                "gear": {"name": _gear_label(resolved), "uuid": resolved["uuid"]},
+                "default": action == "set",
+            },
+            analysis={"insights": [f"{_gear_label(resolved)} {verb} for {activity_type}"]},
+            metadata={"action": action},
+        )
+
+    except GarminAPIError as e:
+        return ResponseBuilder.build_error_response(
+            e.message,
+            "api_error",
+            [
+                "Activity type must be a sport key like 'running' or 'trail_running'",
+                "Retired gear cannot be set as default",
+            ],
+        )
+    except Exception as e:
+        return ResponseBuilder.build_error_response(str(e), "internal_error")
